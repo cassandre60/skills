@@ -71,7 +71,6 @@ skills/
     docs/       # 2 files
     evals/      # 149 files
     examples/   # 2 files
-    fleet-ops/  # 19 files
     references/ # 11 files
     scripts/    # 43 files
     tests/      # 23 files

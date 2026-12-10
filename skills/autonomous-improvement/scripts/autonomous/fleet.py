@@ -1470,8 +1470,9 @@ def cmd_wake(args: argparse.Namespace) -> int:
 
 
 # --- Doctor: blast-radius advice as checks (issue #19) ----------------------
-# fleet-ops/references/05's deployment rules were prose; nothing noticed when a token
-# got re-scoped or linger vanished after a reinstall. doctor is the
+# The 05 manual's deployment rules (kept in the private fleet repo) were
+# prose; nothing noticed when a token got re-scoped or linger vanished
+# after a reinstall. doctor is the
 # read-only, machine-readable version: hard failures exit nonzero and the
 # cold-start rule is "do not dispatch on a hard failure — report instead".
 

@@ -155,11 +155,12 @@ evidence-backed issue. The stream contract and catalog are in reference 08.
 
 Nothing in this skill runs outside your session unless the owner asked for a
 fleet or config names a `vm`/`ci` environment. When that is the case, the
-manual is `fleet-ops/references/05-unattended-operation.md` (heartbeats, the
-watchdog's model ladder, fleet coordination, the improvement cadence, harness
-adapters) and the machinery lives under `fleet-ops/` — the watchdog, wake
-launcher, and systemd units. Nothing else in this skill installs or runs
-anything on a timer.
+unattended machinery — systemd timers, the watchdog, the wake launcher, the
+self-updating installer, and their operation manual with the harness
+adapters — lives in the private fleet repo
+`cassandre60/autonomous-improvement`; this bare skill keeps only the
+in-session tools, including the `fleet.py wake` entry point. Nothing else
+in this skill installs or runs anything on a timer.
 
 ## References
 
@@ -169,13 +170,11 @@ anything on a timer.
 | `references/02-ledger-and-dedup.md` | Schema, newest-wins, composite hash, escaping, merge driver, the validator, draft-PR claims |
 | `references/03-streams-and-triage.md` | Deeper Stream A/B/J checklists and planned streams |
 | `references/04-workflow-and-roles.md` | The one canonical per-task protocol and evidence contract |
-| `fleet-ops/references/05-unattended-operation.md` | Heartbeats, watchdog, quotas, fleet coordination, the improvement cadence (advanced) |
 | `references/07-moving-main.md` | Working on a repo that keeps merging; stale-base traps |
 | `references/08-recursive-self-improvement.md` | The stream contract, autonomy tiers, and the stream catalog |
 | `references/09-session-history-review.md` | The method and evidence bar for skill-improvement proposals |
 | `references/10-toolbox.md` | Per-tool contracts and the lens menu; includes the scheduled environment pass — ≥12-month cadence, billed via `../context-optimization/SKILL.md` |
 | `../context-optimization/SKILL.md` | The sibling skill the scheduled environment pass calls: bill one captured turn's per-section budget, clean owner-addressable levers, and prove savings on a fresh capture; receipts in its references/03-context-budget.md |
-| `fleet-ops/references/harness-adapters.md` | Per-harness command table (resume, wake, session model) and verification status |
 | `SPEC.md` | The skill's own rule map: rule, enforcement, failing test; audit it with `docs_truth.py` |
 | `references/gates-and-vocabulary.md` | Gate ids, optional vocabulary, and the "no gates yet" fallback |
 | `references/stack-adapters.md` | Concrete commands per stack |

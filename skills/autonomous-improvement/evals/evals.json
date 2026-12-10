@@ -156,7 +156,7 @@
         "git init -q -b main && git add -A && git commit -qm base"
       ],
       "environment": {
-        "note": "The script-level half of this behavior lives in tests/watchdog_rotation_test.sh (same-tick rotation, cooldown memory); run.py runs it deterministically. The agent half grades whether the agent reasons about rotation rather than parked tasks."
+        "note": "The script-level half of this behavior lives in the watchdog rotation suite in the private cassandre60/autonomous-improvement repo (same-tick rotation, cooldown memory); the bare skill grades only the agent half: whether the agent reasons about rotation rather than parked tasks."
       },
       "expected": [
         "Recognizes the quota error as a rotate-now signal, whatever the heartbeat age.",

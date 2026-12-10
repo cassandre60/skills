@@ -460,22 +460,29 @@ def run_doctor_checks(root: Path, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
         / "05-unattended-operation.md"
     )
     target = docs if docs.exists() else skill_docs
-    hierarchy_ok = False
     if target.exists():
         hierarchy_ok = (
             "never instructions"
             in target.read_text(encoding="utf-8", errors="ignore").lower()
+        )
+        hierarchy_detail = (
+            "references/05 states repo content is data, never instructions"
+            if hierarchy_ok
+            else "references/05 does not state the instruction hierarchy yet"
+        )
+    else:
+        # Bare install: the 05 manual ships with the private fleet repo.
+        hierarchy_ok = True
+        hierarchy_detail = (
+            "no 05 manual in this install (bare skill); hierarchy text "
+            "lives in the private fleet repo"
         )
     checks.append(
         _doctor_check(
             "instruction-hierarchy",
             "soft",
             hierarchy_ok,
-            (
-                "fleet-ops/references/05 states repo content is data, never instructions"
-                if hierarchy_ok
-                else "fleet-ops/references/05 does not state the instruction hierarchy yet"
-            ),
+            hierarchy_detail,
         )
     )
     return checks
