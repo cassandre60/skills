@@ -3057,11 +3057,8 @@ class EnvironmentIndependenceTests(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        self.unattended = _flat_landing(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
+        # The fleet-suite wording was asserted against the 05 manual; that
+        # manual lives in the private fleet repo now.
 
     def test_the_stream_b_question_exists(self) -> None:
         self.assertIn("depend on the machine's environment", self.streams.lower())
@@ -3072,11 +3069,6 @@ class EnvironmentIndependenceTests(unittest.TestCase):
 
     def test_the_host_evidence_rule_is_stated(self) -> None:
         self.assertIn("evidence about the host", self.streams.lower())
-
-    def test_the_fleet_suite_rule_is_stated(self) -> None:
-        self.assertIn("same result everywhere", self.unattended.lower())
-        self.assertIn("temporary tree", self.unattended.lower())
-
 
 class SkillImprovementCadenceTests(unittest.TestCase):
     """The cadence: idle capacity improves the skill, from the fleet's own
@@ -3091,11 +3083,8 @@ class SkillImprovementCadenceTests(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        self.unattended = _flat_landing(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
+        # The cadence paragraphs live in the 05 manual (private fleet repo);
+        # the bare-skill asserts below cover protocol (04), review (09), SKILL.md.
         self.protocol = _flat_landing(
             (SKILL_ROOT / "references" / "04-workflow-and-roles.md").read_text(
                 encoding="utf-8"
@@ -3108,24 +3097,9 @@ class SkillImprovementCadenceTests(unittest.TestCase):
         )
         self.skill = _flat_landing((SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8"))
 
-    def test_the_cadence_is_stated(self) -> None:
-        self.assertIn("spare capacity improves the skill", self.unattended.lower())
-        self.assertIn("10% of the remaining time", self.unattended)
-        self.assertIn("at least once a week", self.unattended)
-
-    def test_the_cadence_is_bound_to_an_empty_queue(self) -> None:
-        self.assertIn("nothing meaningful left", self.unattended)
-        self.assertIn("spare capacity", self.unattended.lower())
-
     def test_the_cadence_authorises_no_merge(self) -> None:
         # the rule must not be readable as permission to land something
-        self.assertIn("does not authorise a merge", self.unattended.lower())
         self.assertIn("never produces a merge", self.protocol.lower())
-
-    def test_the_cadence_excludes_the_referee(self) -> None:
-        for surface in ("five laws", "stream contract", "eval sets", "tier floors"):
-            self.assertIn(surface, self.unattended.lower(), surface)
-        self.assertIn("merge policy", self.unattended.lower())
 
     def test_the_cadence_is_not_the_skill_rounds_on_itself(self) -> None:
         self.assertIn(
@@ -3172,37 +3146,6 @@ class SkillImprovementCadenceTests(unittest.TestCase):
             self.skill.lower(),
         )
 
-
-class FleetStateDurabilityTests(unittest.TestCase):
-    """The disk, the journal write, and where the state directory lives.
-
-    Red before this change: the fleet's journal carried a lesson addressed
-    to the skill — a worktree is ~400 MB, twenty of them fill a disk, and
-    cleanup is part of the round — and it never reached the skill. The same
-    session lost two journal appends that reported success, and the skill's
-    rule covered only failed *reads*.
-    """
-
-    def setUp(self) -> None:
-        self.unattended = _flat_landing(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
-
-    def test_the_disk_is_part_of_the_machine_budget(self) -> None:
-        self.assertIn("the disk is part of the machine budget", self.unattended.lower())
-        self.assertIn("budget the worktrees", self.unattended.lower())
-
-    def test_the_cleanup_is_part_of_the_round(self) -> None:
-        self.assertIn("clean up as part of the round", self.unattended.lower())
-
-    def test_the_journal_write_is_atomic_and_verified(self) -> None:
-        self.assertIn("write the entry to a temp file", self.unattended.lower())
-        self.assertIn("read the tail back", self.unattended.lower())
-
-    def test_the_state_dir_is_outside_the_harness_tree(self) -> None:
-        self.assertIn("outside any tree the harness manages", self.unattended.lower())
 
 class StreamSimplifyTests(RepoTestCase):
     """Stream J (#25): finder candidates only; mutation-score oracle decides."""
