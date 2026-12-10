@@ -6,7 +6,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -15,8 +14,6 @@ from typing import Any, Dict
 
 from support import (
     ASSETS,
-    FLEET_OPS,
-    FLEET_OPS_ASSETS,
     PYTHON,
     SCRIPTS,
     SKILL_ROOT,
@@ -114,11 +111,8 @@ class GitRealityContractTests(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        self.unattended = _flat_git(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
+        # The 05 unattended manual (and its cold-start checkout rule) lives
+        # in cassandre60/autonomous-improvement; tested there.
 
     def test_strict_protection_is_named(self) -> None:
         self.assertIn("strict branch protection", self.moving.lower())
@@ -137,11 +131,6 @@ class GitRealityContractTests(unittest.TestCase):
         self.assertIn("Batch the fleet's own deliveries", self.protocol)
         self.assertIn("one commit per change", self.protocol)
 
-    def test_the_owners_checkout_is_checked_at_cold_start(self) -> None:
-        self.assertIn("orchestrator's own checkout", self.unattended.lower())
-        self.assertIn("rev-parse --abbrev-ref HEAD", self.unattended)
-
-
 class OwnerAskContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.protocol = _flat_ask(
@@ -149,11 +138,8 @@ class OwnerAskContractTests(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        self.unattended = _flat_ask(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
+        # gh-fallback + repo-override wording was asserted against the 05
+        # manual; that manual now lives in cassandre60/autonomous-improvement.
 
     def test_the_ask_states_three_plain_things(self) -> None:
         for phrase in (
@@ -170,16 +156,6 @@ class OwnerAskContractTests(unittest.TestCase):
     def test_consent_is_per_item(self) -> None:
         self.assertIn("consent is per item", self.protocol.lower())
         self.assertIn("standing consent", self.protocol.lower())
-
-    def test_the_gh_fallbacks_are_documented(self) -> None:
-        self.assertIn("gh api --method POST", self.unattended)
-        self.assertIn("repos/<owner>/<repo>/issues/<n>/labels", self.unattended)
-
-    def test_the_repo_override_rule_is_stated(self) -> None:
-        self.assertIn("always pass", self.unattended.lower())
-        self.assertIn("-r <owner>/<repo>", self.unattended.lower())
-        self.assertIn("parent", self.unattended.lower())
-
 
 class ConfigGuardTests(RepoTestCase):
     def make(self, with_origin: bool = False):
@@ -231,150 +207,6 @@ class ConfigGuardTests(RepoTestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("test/view/x_test.dart", proc.stdout)
         self.assertNotIn("No candidate path matched", proc.stdout)
-
-
-class WorkerLifecycleContractTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.unattended = _flat(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.protocol = _flat(
-            (SKILL_ROOT / "references" / "04-workflow-and-roles.md").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.watchdog = (FLEET_OPS / "assets" / "watchdog.sh").read_text(
-            encoding="utf-8"
-        )
-
-    def test_three_failure_classes_are_named(self) -> None:
-        self.assertIn("quota", self.unattended.lower())
-        self.assertIn("outage", self.unattended.lower())
-        self.assertIn("task failure", self.unattended.lower())
-
-    def test_an_outage_does_not_rotate_or_park_a_pool(self) -> None:
-        self.assertIn("do not rotate, do not park a pool", self.unattended.lower())
-        self.assertIn("OUTAGE_RE", self.watchdog)
-        # "overloaded" is an outage word, not a quota word
-        self.assertNotIn("overloaded", _flat(self.watchdog).split("QUOTA_RE=")[1].split("'")[0])
-
-    def test_a_dead_model_is_its_own_failure_class(self) -> None:
-        # Verified 2026-10-23: `Model unavailable` matched neither the quota
-        # nor the outage list, so the tick was logged "done" and the ladder
-        # was never tried for seven hours.
-        self.assertIn("dead model", self.unattended.lower())
-        self.assertIn("DEAD_MODEL_RE", self.watchdog)
-
-    def test_an_unclassified_non_zero_exit_still_rotates(self) -> None:
-        # The classifier decides HOW to record a failure, never WHETHER it is
-        # one: a new error string must not become a silent success.
-        self.assertIn("exit status is the contract", self.unattended.lower())
-        self.assertIn('if [ "$RC" -ne 0 ]', self.watchdog)
-
-    def test_a_timeout_is_judged_by_the_heartbeat(self) -> None:
-        # A preempted turn and a long turn look identical in the output; the
-        # session's own heartbeat is the witness.
-        self.assertIn("judged by the heartbeat", self.unattended.lower())
-        self.assertIn('"$RC" -eq 124', self.watchdog)
-
-    def test_exhaustion_leaves_an_out_of_band_alert(self) -> None:
-        self.assertIn("alert.md", self.unattended.lower())
-        self.assertIn("ALERT_FILE", self.watchdog)
-
-    def test_the_ladder_is_owner_scoped(self) -> None:
-        self.assertIn("ORCH_AUTHORIZED_PROVIDERS", self.unattended)
-        self.assertIn("ORCH_AUTHORIZED_PROVIDERS", self.watchdog)
-        self.assertIn("throwaway session", self.unattended.lower())
-
-    def test_rotation_switches_the_session_model(self) -> None:
-        self.assertIn("ORCH_SWITCH_SESSION_MODEL", self.unattended)
-        self.assertIn("switch_session_model", self.watchdog)
-
-    def test_the_install_is_checked_for_drift(self) -> None:
-        self.assertIn("installing is a copy", self.unattended.lower())
-        installer = (FLEET_OPS_ASSETS / "install-watchdog.sh").read_text(encoding="utf-8")
-        self.assertIn("--check", installer)
-
-    def test_an_exhausted_tick_does_not_flood_the_session(self) -> None:
-        # Each attempt delivers its message before the model call fails, so a
-        # dead ladder at a 20-minute timer would queue four questions a tick.
-        self.assertIn("must not flood the session", self.unattended.lower())
-        self.assertIn("ORCH_RETRY_AFTER_EXHAUSTION", self.watchdog)
-
-    def test_a_healthy_session_model_is_not_overridden(self) -> None:
-        # The ladder is tried before the session default, so a blind switch
-        # would move a session whose model is already a live ladder entry.
-        self.assertIn(
-            "never override a model that is already working",
-            self.unattended.lower(),
-        )
-        self.assertIn("current_session_model", self.watchdog)
-
-    def test_check_reports_a_unit_that_cannot_see_the_env_file(self):
-        # A hand-written unit without EnvironmentFile= runs with every default
-        # (an empty ladder included) even when the script bytes match the
-        # asset. Verified 2026-10-23 on a fleet whose unit only set
-        # ORCH_STATE_DIR: the merged rotation fix could never fire.
-        if not shutil.which("bash") or not shutil.which("install"):
-            self.skipTest("bash/install not available")
-        home = Path(tempfile.mkdtemp(prefix="unitcheck-"))
-        self.addCleanup(shutil.rmtree, home, True)
-        install_dir = home / "install"
-        state_dir = home / "state"
-        unit_dir = home / ".config/systemd/user"
-        install_dir.mkdir(parents=True)
-        state_dir.mkdir(parents=True)
-        unit_dir.mkdir(parents=True)
-        for name in ("watchdog.sh", "snapshot.sh"):
-            shutil.copy2(FLEET_OPS_ASSETS / name, install_dir / name)
-        unit = unit_dir / "orchestrator-watchdog.service"
-        write(unit, "[Service]\nType=oneshot\nExecStart=%h/install/watchdog.sh\n")
-        env = dict(os.environ)
-        env.update(
-            HOME=str(home),
-            ORCH_INSTALL_DIR=str(install_dir),
-            ORCH_STATE_DIR=str(state_dir),
-        )
-        env.pop("XDG_CONFIG_HOME", None)
-        result = run(
-            [str(FLEET_OPS_ASSETS / "install-watchdog.sh"), "--check"], cwd=home, env=env
-        )
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("no EnvironmentFile=", result.stdout + result.stderr)
-        write(
-            unit,
-            "[Service]\nEnvironmentFile=-%h/state/watchdog.env\n"
-            "ExecStart=%h/install/watchdog.sh\n",
-        )
-        write(state_dir / "watchdog.env", "ORCH_MODEL_LADDER=\n")
-        result = run(
-            [str(FLEET_OPS_ASSETS / "install-watchdog.sh"), "--check"], cwd=home, env=env
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_unit_must_load_the_env_file(self) -> None:
-        # The env file is inert until the unit references it; a default
-        # ORCH_MODEL_LADDER is empty, so rotation silently cannot fire.
-        self.assertIn(
-            "installed copy is not yet a running configuration",
-            self.unattended.lower(),
-        )
-        installer = (FLEET_OPS_ASSETS / "install-watchdog.sh").read_text(encoding="utf-8")
-        self.assertIn("has no EnvironmentFile=", installer)
-
-    def test_the_checkpoint_covers_new_files(self) -> None:
-        self.assertIn("stage new files by name", self.unattended.lower())
-
-    def test_a_dead_tabs_untracked_work_is_preserved(self) -> None:
-        self.assertIn("dirty and untracked", self.unattended.lower())
-        self.assertIn("before touching its worktree", self.unattended.lower())
-
-    def test_the_dispatch_brief_carries_the_precheck(self) -> None:
-        self.assertIn("ledger.py check --target", self.unattended)
-        self.assertIn("correcting the brief's premise", self.unattended.lower())
-        self.assertIn("keeps the dispatch brief short", self.protocol.lower())
 
 
 class ValidateTests(RepoTestCase):
@@ -2241,91 +2073,6 @@ class EvidenceTests(RepoTestCase):
 )
 
 
-class WatchdogTests(RepoTestCase):
-    def test_fresh_heartbeat_skips_and_stale_runs_nudge(self):
-        state = self.tmp / "state"
-        state.mkdir()
-        (state / "opencode_session_id").write_text("ses_123\n")
-        heartbeat = state / "last_beat"
-        heartbeat.write_text("")
-        marker = self.tmp / "marker.txt"
-        env = dict(os.environ)
-        env.update(
-            ORCH_STATE_DIR=str(state),
-            ORCH_RESUME_CMD='printf "%s" "$1" > "$ORCH_MARKER"',
-            ORCH_MARKER=str(marker),
-            ORCH_HB_MAX_AGE="2700",
-        )
-        script_path = FLEET_OPS_ASSETS / "watchdog.sh"
-        fresh = run([str(script_path)], cwd=self.tmp, env=env)
-        self.assertEqual(fresh.returncode, 0)
-        self.assertFalse(marker.exists())
-
-        old = time.time() - 3 * 2700
-        os.utime(heartbeat, (old, old))
-        stale = run([str(script_path)], cwd=self.tmp, env=env)
-        self.assertEqual(stale.returncode, 0)
-        self.assertTrue(marker.exists())
-        self.assertEqual(marker.read_text(), "ses_123")
-
-    def test_installer_completes_and_wires_env_file(self):
-        # Regression: the installer used to define a shell function named
-        # install(), shadowing /usr/bin/install, so its own `install -m`
-        # calls recursed until bash died (exit 139). Stage a full install
-        # with stubbed systemctl & friends and assert it completes and the
-        # unit reads its ORCH_* configuration from watchdog.env.
-        if not shutil.which("bash") or not shutil.which("install"):
-            self.skipTest("bash/install not available")
-        bin_dir = self.tmp / "bin"
-        home = self.tmp / "home"
-        bin_dir.mkdir()
-        home.mkdir()
-        for tool in ("systemctl", "systemd-analyze"):
-            stub = write(bin_dir / tool, "#!/bin/sh\nexit 0\n")
-            stub.chmod(0o755)
-        loginctl = write(bin_dir / "loginctl", "#!/bin/sh\necho no\n")
-        loginctl.chmod(0o755)
-        env = dict(os.environ)
-        env.update(HOME=str(home), PATH=f"{bin_dir}:{os.environ['PATH']}")
-        env.pop("XDG_CONFIG_HOME", None)
-        # The installer reads ORCH_STATE_DIR from the environment. A machine
-        # that runs the watchdog (a fleet host) exports it, and the test then
-        # writes the env file into the REAL state dir instead of its temp
-        # home - a failure that depends on the machine, not on the code.
-        env.pop("ORCH_STATE_DIR", None)
-        result = run([str(FLEET_OPS_ASSETS / "install-watchdog.sh")], cwd=self.tmp, env=env)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        unit = home / ".config/systemd/user/orchestrator-watchdog.service"
-        self.assertTrue(unit.exists())
-        self.assertIn("EnvironmentFile=", unit.read_text())
-        self.assertIn("watchdog.env", unit.read_text())
-        env_file = home / ".local/share/orchestrator/watchdog.env"
-        self.assertTrue(env_file.exists())
-        self.assertIn("ORCH_MODEL_LADDER", env_file.read_text())
-        self.assertTrue((home / ".local/share/orchestrator/watchdog.sh").exists())
-        snap_unit = home / ".config/systemd/user/orchestrator-snapshot.service"
-        self.assertTrue(snap_unit.exists())
-        self.assertTrue((home / ".local/share/orchestrator/snapshot.sh").exists())
-        wake_unit = home / ".config/systemd/user/orchestrator-wake.service"
-        self.assertTrue(wake_unit.exists())
-        self.assertIn("wake.sh", wake_unit.read_text())
-        self.assertTrue((home / ".local/share/orchestrator/wake.sh").exists())
-
-    def test_no_session_id_is_a_noop(self):
-        state = self.tmp / "state"
-        state.mkdir()
-        marker = self.tmp / "marker.txt"
-        env = dict(os.environ)
-        env.update(
-            ORCH_STATE_DIR=str(state),
-            ORCH_RESUME_CMD='printf touched > "$ORCH_MARKER"',
-            ORCH_MARKER=str(marker),
-        )
-        result = run([str(FLEET_OPS_ASSETS / "watchdog.sh")], cwd=self.tmp, env=env)
-        self.assertEqual(result.returncode, 0)
-        self.assertFalse(marker.exists())
-
-
 class StreamRegistryTests(unittest.TestCase):
     def test_available_streams_normalize(self):
         self.assertEqual(common_module.normalize_stream("A"), "A")
@@ -3146,23 +2893,8 @@ class DocumentationInvariantTests(unittest.TestCase):
             "assets/gitignore.fragment.txt",
             "scripts/autonomous/fleet.py",
             "SPEC.md",
-            # Elective keep-alive machinery lives under fleet-ops/.
-            "fleet-ops/references/05-unattended-operation.md",
-            "fleet-ops/references/harness-adapters.md",
-            "fleet-ops/assets/watchdog.sh",
-            "fleet-ops/assets/snapshot.sh",
-            "fleet-ops/assets/orchestrator-watchdog.service",
-            "fleet-ops/assets/orchestrator-watchdog.timer",
-            "fleet-ops/assets/orchestrator-snapshot.service",
-            "fleet-ops/assets/orchestrator-snapshot.timer",
-            "fleet-ops/assets/wake.sh",
-            "fleet-ops/assets/stateless-wake.sh",
-            "fleet-ops/assets/orchestrator-wake.service",
-            "fleet-ops/assets/orchestrator-wake.timer",
-            "fleet-ops/assets/update-skills.sh",
-            "fleet-ops/assets/skills-updater.service",
-            "fleet-ops/assets/skills-updater.timer",
-            "fleet-ops/assets/install-watchdog.sh",
+            # Elective keep-alive machinery (fleet-ops/) lives in the
+            # private cassandre60/autonomous-improvement repo, not here.
         ):
             self.assertTrue((SKILL_ROOT / relative).exists(), relative)
 

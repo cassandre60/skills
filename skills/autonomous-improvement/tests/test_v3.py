@@ -60,12 +60,9 @@ class SkillAutonomyTests(unittest.TestCase):
         self.assertNotIn("only instruction", roles)
         self.assertIn("session.environment", roles)
         self.assertIn("explicit owner", roles)
-        unattended = " ".join(
-            (SKILL_ROOT / "fleet-ops" / "references" / "05-unattended-operation.md")
-            .read_text(encoding="utf-8")
-            .split()
-        )
-        self.assertNotIn("only instruction", unattended)
+        # The unattended-operation manual (05) lives with the fleet
+        # machinery in cassandre60/autonomous-improvement, not in this
+        # bare skill; its wording is tested there.
 
 
 class SurveyTests(unittest.TestCase):

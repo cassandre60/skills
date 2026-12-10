@@ -1,6 +1,11 @@
 > **OUTCOME (2026-10-25):** the owner chose **Option B** and it was executed —
 > the keep-alive set now lives under `fleet-ops/` in this skill. The option
 > text below is historical; its paths describe pre-move locations.
+>
+> **SUPERSEDED (2026-12-10):** the keep-alive set moved again — out of this
+> skill into the private fleet repo `cassandre60/autonomous-improvement`
+> (which carries `fleet-ops/` plus timers/installers). This skill is now
+> the bare portable set; see SKILL.md "Unattended operation".
 
 # Proposal: separating the portable engine from the keep-alive machinery (Phase 6)
 
@@ -52,7 +57,7 @@ included); SKILL.md's Unattended section becomes the single pointer.
 
 - File moves: the set above, one directory deeper.
 - Test/path changes: the two shell tests keep their names (they pin
-  internals); path fixes are mechanical (`assets/` → `fleet-ops/assets/`),
+  internals); path fixes are mechanical (`assets/` → fleet-ops/assets/),
   and SPEC rows keep their proofs.
 - Install story: unchanged (one skill).
 - What breaks: nothing structural; the boundary becomes visible and
