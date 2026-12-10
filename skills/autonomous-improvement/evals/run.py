@@ -108,13 +108,10 @@ CASE_CHECKS: typing.Dict[str, typing.List[typing.Dict[str, typing.Any]]] = {
             "subset": {"pr": 42, "checks": "red", "red_kind": "in-diff"},
         },
     ],
-    "E7-6-quota-rotation": [
-        {
-            "name": "watchdog-rotates-on-quota",
-            "kind": "exit-zero",
-            "argv": ["bash", str(SKILL_ROOT / "fleet-ops" / "tests" / "watchdog_rotation_test.sh")],
-        },
-    ],
+    # E7-6-quota-rotation has no deterministic check in the bare skill: its
+    # script-level half (watchdog_rotation_test.sh) ships with the fleet
+    # machinery in cassandre60/autonomous-improvement. The case remains
+    # agent-graded here.
 }
 
 # Description trigger set: each prompt x 3 runs, a fresh session each time,
