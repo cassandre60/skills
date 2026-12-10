@@ -92,6 +92,12 @@ from fleet_pool import (
     evaluate_track_caps,
     saturation_info,
 )
+from fleet_merge import (
+    append_risk_footer as append_risk_footer,
+    classify_risk as classify_risk,
+    cmd_auto_merge as cmd_auto_merge,
+    wake_merge_pass as wake_merge_pass,
+)
 
 
 def fetch_gh_prs(
@@ -1260,7 +1266,8 @@ def _wake_prompt(
         "   BEFORE working, register/update `fleet.py worker`, verify via",
         "   `orchestrator.py verify-gate`, and finish through `fleet.py publish`",
         "   (or issue mode for T1/research/security findings).",
-        f"5. Merge policy for this repo: {merge_policy}. When in doubt, do not merge.",
+        f"5. Merge policy for this repo: {merge_policy}. When safe-auto, the "
+        "merge lane already ran this wake; never merge anything it skipped.",
         "6. Append decisions to the journal, then exit. A later fresh wake",
         "   continues from the files — nothing may live only in this session.",
     ]
@@ -1320,6 +1327,11 @@ def cmd_wake(args: argparse.Namespace) -> int:
         except json.JSONDecodeError:
             snapshot = {}
     brain = _needs_brain_from_states(root, cfg, snapshot.get("open_prs") or [])
+
+    # Safe-auto merge lane (0 tokens): no-op unless merge_policy=safe-auto.
+    lane = wake_merge_pass(root, cfg)
+    if lane:
+        eprint(f"[*] auto-merge: merged={lane['merged']} updated={lane['updated']}")
 
     record: Dict[str, Any] = {
         "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -1845,6 +1857,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
     link = _survivor_issue_link(root, data) if data is not None else None
     if link is not None:
         body = body.rstrip("\n") + f"\n\nTracks the survivor issue #{link}.\n"
+    # Risk footer (issue #180): stamp blast radius; never blocks publish.
+    body = append_risk_footer(root, cfg, args.pr, body)
     if args.dry_run:
         print(body, end="")
         return EXIT_OK
@@ -1955,6 +1969,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_pool.add_argument("--config", help="path to config.json")
     p_pool.add_argument("--json", action="store_true")
 
+    # auto-merge
+    p_am = subparsers.add_parser(
+        "auto-merge", help="merge SAFE-class green PRs (fleet.merge_policy=safe-auto)")
+    p_am.add_argument("--config", help="path to config.json")
+    p_am.add_argument("--dry-run", action="store_true",
+                      help="report decisions without mutating")
+    p_am.add_argument("--json", action="store_true", help="emit JSON")
+    p_am.add_argument("--max-merges", type=int, help="override fleet.merge_max_per_run")
+    p_am.add_argument("--wait-seconds", type=int,
+                      help="poll for green checks after update-branch (default 0)")
+
     # reset-circuit
     p_reset = subparsers.add_parser(
         "reset-circuit", help="re-arm the wake circuit breaker after consecutive failures"
@@ -1988,6 +2013,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_publish(args)
         if args.command == "pool":
             return cmd_pool(args)
+        if args.command == "auto-merge":
+            return cmd_auto_merge(args)
         if args.command == "reset-circuit":
             return cmd_reset_circuit(args)
         if args.command == "dashboard":

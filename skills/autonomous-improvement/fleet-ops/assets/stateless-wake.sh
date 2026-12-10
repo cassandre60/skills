@@ -252,6 +252,15 @@ if [ ! -f "$PREDICATE" ]; then
   exit 2
 fi
 
+# 1b. Safe-auto merge lane (0 tokens, deterministic): merges SAFE-class
+# green PRs and refreshes BEHIND branches when fleet.merge_policy=safe-auto;
+# a complete no-op otherwise (the lane gates on config itself). Runs before
+# the quiet gate so branch refreshes happen even when nothing else changed;
+# the next wake merges whatever this pass made green+current.
+if [ "${ORCH_AUTO_MERGE:-1}" = "1" ]; then
+  (cd "$REPO" && python3 "$PREDICATE" auto-merge --json >>"$LOG" 2>&1) || true
+fi
+
 # 2. Quiet hours: spend a model turn only when state changed.
 NEEDS_BRAIN="$(
   cd "$REPO" && python3 "$PREDICATE" needs-brain --json 2>>"$LOG" \

@@ -149,6 +149,28 @@ def run_doctor_checks(root: Path, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
         )
     )
 
+    # 2b. Merge classes vs policy: safe-auto may only ever enable SAFE/LOW;
+    # MEDIUM/HIGH are structurally unmergeable by the lane (issue #180).
+    merge_classes = fleet_cfg.get("merge_classes") or ["SAFE"]
+    if not isinstance(merge_classes, (list, tuple)):
+        merge_classes = ["SAFE"]
+    bad_classes = [
+        str(c) for c in merge_classes if str(c).upper() not in ("SAFE", "LOW")
+    ]
+    checks.append(
+        _doctor_check(
+            "merge-classes",
+            "hard",
+            not bad_classes,
+            (
+                f"merge classes {[str(c) for c in merge_classes]} within SAFE/LOW"
+                if not bad_classes
+                else f"merge classes {bad_classes} can never auto-merge; "
+                "remove them (only SAFE and LOW are mergeable classes)"
+            ),
+        )
+    )
+
     # 3. Branch protection on the base branch
     branch = str(cfg.get("base_ref") or "origin/main").split("/")[-1]
     slug = _origin_repo_slug(root)

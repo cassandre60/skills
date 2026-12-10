@@ -5460,5 +5460,283 @@ class ModelPoolTests(RepoTestCase):
         self.assertEqual(payload["warnings"], [])
 
 
+class FleetMergeTests(RepoTestCase):
+    """Issue #180/#185: PR risk classification + safe-auto merge lane.
+
+    The classifier is a pure function of the file diff; the lane merges
+    only SAFE-class PRs (test/docs/ledger-only) whose checks are green for
+    the current head SHA, only under fleet.merge_policy=safe-auto. A BEHIND
+    PR gets its branch updated and merges on a later pass (stateless wake
+    cadence) unless --wait-seconds opts into polling.
+    """
+
+    GH_STUB = (
+        f"#!{PYTHON}\n"
+        "import json, os, re, sys\n"
+        "state_path = os.environ['GH_STATE']\n"
+        "state = json.loads(open(state_path).read()) if os.path.exists(state_path)"
+        " else {'prs': [], 'calls': []}\n"
+        "args = sys.argv[1:]\n"
+        "state['calls'].append(args)\n"
+        "def save():\n"
+        "    open(state_path, 'w').write(json.dumps(state))\n"
+        "def opt(name):\n"
+        "    return args[args.index(name) + 1] if name in args else None\n"
+        "def find(n):\n"
+        "    return next(p for p in state['prs'] if p['number'] == n)\n"
+        "cmd = tuple(args[:2])\n"
+        "if cmd == ('repo', 'view'):\n"
+        "    print(json.dumps({'nameWithOwner': 'o/r'}))\n"
+        "elif cmd == ('pr', 'list'):\n"
+        "    want = (opt('--state') or 'open').lower()\n"
+        "    print(json.dumps([p for p in state['prs'] if want == 'all'"
+        " or p.get('state', 'OPEN').lower() == want]))\n"
+        "elif cmd == ('pr', 'view'):\n"
+        "    print(json.dumps(find(int(args[2]))))\n"
+        "elif cmd == ('pr', 'merge'):\n"
+        "    pr = find(int(args[2]))\n"
+        "    if pr.get('draft'):\n"
+        "        print('Pull Request is still a draft', file=sys.stderr); sys.exit(1)\n"
+        "    if pr.get('mergeStateStatus') == 'BEHIND':\n"
+        "        print('Head branch is out of date', file=sys.stderr); sys.exit(1)\n"
+        "    pr['state'] = 'MERGED'\n"
+        "elif cmd == ('pr', 'edit'):\n"
+        "    f = opt('--body-file')\n"
+        "    if f:\n"
+        "        find(int(args[2]))['body'] = open(f).read()\n"
+        "elif cmd == ('pr', 'ready'):\n"
+        "    p = find(int(args[2])); p['draft'] = False; p['isDraft'] = False\n"
+        "elif cmd == ('issue', 'list'):\n"
+        "    print(json.dumps([]))\n"
+        "elif args[:1] == ['api']:\n"
+        "    m = re.search(r'/pulls/(\\d+)/update-branch', ' '.join(args))\n"
+        "    if m:\n"
+        "        find(int(m.group(1)))['mergeStateStatus'] = 'BLOCKED'\n"
+        "    else:\n"
+        "        print('unexpected api call', file=sys.stderr); sys.exit(1)\n"
+        "else:\n"
+        "    print(f'unexpected gh args: {args}', file=sys.stderr); sys.exit(1)\n"
+        "save()\n"
+    )
+
+    def _pr(self, n, files, additions, deletions=0, *, draft=False,
+            status="CLEAN", conclusion="SUCCESS", mergeable="MERGEABLE"):
+        rollup = (
+            [{"name": "Tests", "status": "COMPLETED", "conclusion": conclusion}]
+            if conclusion else []
+        )
+        return {
+            "number": n, "title": f"PR {n}", "state": "OPEN",
+            "draft": draft, "isDraft": draft,
+            "headRefOid": f"sha{n}", "headRefName": f"b{n}",
+            "mergeable": mergeable, "mergeStateStatus": status,
+            "additions": additions, "deletions": deletions,
+            "files": [{"path": p} for p in files],
+            "statusCheckRollup": rollup, "body": "",
+        }
+
+    def stage(self, cfg, prs, protected=(), stop=False):
+        repo, _origin = init_repo(self.tmp, name="merge-repo", with_origin=True)
+        install_scripts(repo)
+        write_config(repo, cfg)
+        if protected:
+            write(
+                repo / ".gates" / "protected-paths.txt",
+                "".join(p + "\n" for p in protected),
+            )
+        if stop:
+            write(repo / ".autonomous" / "STOP", "stop\n")
+        state = self.tmp / "gh-state.json"
+        state.write_text(json.dumps({"prs": prs, "calls": []}))
+        bin_dir = path_with_only(self.tmp, ("git",))
+        stub = write(bin_dir / "gh", self.GH_STUB)
+        stub.chmod(0o755)
+        env = env_with_path(bin_dir, GH_STATE=str(state))
+        return repo, env, state
+
+    def _calls(self, state, *prefix):
+        data = json.loads(state.read_text())
+        return [c for c in data["calls"] if tuple(c[: len(prefix)]) == prefix]
+
+    def _prs(self, state):
+        return {p["number"]: p for p in json.loads(state.read_text())["prs"]}
+
+    def run_lane(self, repo, env, *extra):
+        res = script(repo, "fleet.py", "auto-merge", "--json", *extra, env=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        return json.loads(res.stdout)
+
+    def test_classify_risk_levels(self):
+        import fleet_merge
+
+        self.assertEqual(
+            fleet_merge.classify_risk(["test/a_test.dart"], 40, 0), "SAFE"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(["docs/x.md"], 5, 0), "SAFE"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(["README.md"], 5, 0), "SAFE"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(
+                ["fleet-ops/tests/stateless_wake_test.sh"], 5, 0
+            ),
+            "SAFE",
+        )
+        self.assertEqual(fleet_merge.classify_risk(["lib/a.py"], 10, 0), "LOW")
+        self.assertEqual(
+            fleet_merge.classify_risk(["lib/a.py"], 10, 3), "MEDIUM"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(["lib/a.py"], 250, 0), "HIGH"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(["SPEC.md"], 5, 0, ["SPEC.md"]), "HIGH"
+        )
+        self.assertEqual(
+            fleet_merge.classify_risk(["scripts/autonomous/x.py"], 5, 0,
+                                      ["scripts/autonomous/*"]),
+            "HIGH",
+        )
+        self.assertEqual(fleet_merge.classify_risk([], 0, 0), "HIGH")
+        mixed = fleet_merge.classify_risk(
+            ["test/a_test.dart", "lib/b.py"], 10, 0
+        )
+        self.assertNotEqual(mixed, "SAFE")
+
+    def _fixture_prs(self):
+        return [
+            self._pr(1, ["test/foo_test.dart"], 40),
+            self._pr(2, ["test/foo_test.dart"], 40, conclusion="FAILURE"),
+            self._pr(3, ["lib/x.py"], 10),
+            self._pr(4, ["test/foo_test.dart"], 40, draft=True),
+            self._pr(5, ["test/foo_test.dart"], 40, status="BEHIND"),
+            self._pr(6, ["SPEC.md"], 5),
+            self._pr(7, ["test/a_test.dart", "lib/b.py"], 10, deletions=2),
+        ]
+
+    def test_auto_merge_dry_run_records_without_mutating(self):
+        repo, env, state = self.stage(
+            {"fleet": {"merge_policy": "safe-auto"}},
+            self._fixture_prs(),
+            protected=["SPEC.md"],
+        )
+        payload = self.run_lane(repo, env, "--dry-run")
+        self.assertTrue(payload["dry_run"])
+        actions = {a["pr"]: a for a in payload["actions"]}
+        self.assertEqual(actions[1]["action"], "merge")
+        self.assertEqual(actions[1]["risk"], "SAFE")
+        self.assertEqual(actions[2]["action"], "skip")
+        self.assertIn("checks", actions[2]["reason"])
+        self.assertEqual(actions[3]["action"], "skip")
+        self.assertEqual(actions[3]["risk"], "LOW")
+        self.assertEqual(actions[4]["action"], "skip")
+        self.assertIn("draft", actions[4]["reason"])
+        self.assertEqual(actions[5]["action"], "update-branch")
+        self.assertEqual(actions[6]["action"], "skip")
+        self.assertEqual(actions[6]["risk"], "HIGH")
+        self.assertEqual(actions[7]["action"], "skip")
+        self.assertEqual(payload["merged"], [])
+        self.assertEqual(self._calls(state, "pr", "merge"), [])
+        self.assertEqual(self._calls(state, "api"), [])
+
+    def test_auto_merge_real_run_merges_only_safe_green(self):
+        repo, env, state = self.stage(
+            {"fleet": {"merge_policy": "safe-auto"}},
+            self._fixture_prs(),
+            protected=["SPEC.md"],
+        )
+        payload = self.run_lane(repo, env)
+        self.assertEqual(payload["merged"], [1])
+        self.assertEqual(payload["updated"], [5])
+        merges = self._calls(state, "pr", "merge")
+        self.assertEqual(len(merges), 1)
+        self.assertEqual(merges[0][2], "1")
+        self.assertIn("--squash", merges[0])
+        updates = self._calls(state, "api")
+        self.assertEqual(len(updates), 1)
+        self.assertIn("update-branch", " ".join(updates[0]))
+        prs = self._prs(state)
+        self.assertEqual(prs[1]["state"], "MERGED")
+        self.assertEqual(prs[5]["state"], "OPEN")
+
+    def test_auto_merge_refuses_when_policy_is_never(self):
+        repo, env, state = self.stage({}, self._fixture_prs())
+        payload = self.run_lane(repo, env)
+        self.assertEqual(payload["policy"], "never")
+        self.assertEqual(payload["merged"], [])
+        self.assertEqual(self._calls(state, "pr", "merge"), [])
+        self.assertEqual(self._calls(state, "api"), [])
+
+    def test_auto_merge_respects_max_merges(self):
+        prs = [
+            self._pr(1, ["test/a_test.py"], 5),
+            self._pr(2, ["test/b_test.py"], 5),
+            self._pr(3, ["test/c_test.py"], 5),
+        ]
+        repo, env, state = self.stage(
+            {"fleet": {"merge_policy": "safe-auto", "merge_max_per_run": 1}},
+            prs,
+        )
+        payload = self.run_lane(repo, env)
+        self.assertEqual(len(payload["merged"]), 1)
+        self.assertEqual(len(self._calls(state, "pr", "merge")), 1)
+
+    def test_auto_merge_stop_file_skips_all(self):
+        repo, env, state = self.stage(
+            {"fleet": {"merge_policy": "safe-auto"}},
+            self._fixture_prs(),
+            stop=True,
+        )
+        payload = self.run_lane(repo, env)
+        self.assertEqual(payload["merged"], [])
+        self.assertEqual(self._calls(state, "pr", "merge"), [])
+        reasons = " ".join(a["reason"] for a in payload["actions"])
+        self.assertIn("STOP", reasons)
+
+    def test_publish_appends_risk_footer(self):
+        import hashlib
+
+        prs = [
+            self._pr(7, ["tests/test_app.py"], 12),
+        ]
+        prs[0]["draft"] = True
+        prs[0]["title"] = "WIP: [TEST] Create unit tests"
+        repo, env, state = self.stage(
+            {"fleet": {"merge_policy": "safe-auto"}}, prs
+        )
+        write(repo / "src" / "app.py", "def f(a, b):\n    return a == b\n")
+        commit(repo, "add app")
+        artifact = {
+            "schema": 1, "kind": "mutant", "verdict": "killed",
+            "base_ref": "origin/main",
+            "base_sha": git(repo, "rev-parse", "HEAD").stdout.strip(),
+            "test_cmd": "pytest -q", "pass_to_pass_cmd": "pytest -q",
+            "mutant": {
+                "file": "src/app.py", "line": 2,
+                "original": "    return a == b", "mutated": "    return a != b",
+                "description": "equality flip",
+                "source_sha256": hashlib.sha256(
+                    (repo / "src" / "app.py").read_bytes()
+                ).hexdigest(),
+            },
+            "runs": {
+                "red": {"exit": 1, "summary": "1 failed"},
+                "green": {"exit": 0, "summary": "1 passed"},
+                "pass_to_pass": {"exit": 0, "summary": "1 passed"},
+            },
+        }
+        write(repo / ".autonomous" / "evidence.json", json.dumps(artifact))
+        result = script(
+            repo, "fleet.py", "publish", "--pr", "7",
+            "--title", "test: kill equality mutant", env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        body = self._prs(state)[7]["body"]
+        self.assertIn("Risk: SAFE", body)
+        self.assertFalse(self._prs(state)[7]["draft"])
+
+
 if __name__ == "__main__":
     unittest.main()
